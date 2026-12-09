@@ -136,3 +136,191 @@ No commit until you ask.
 - Відкрив сторінку з карткою без `images.web` — на картці напис «Зображення відсутнє», елемента `img` немає.
 - Відкрив сторінку з обірваним першим запитом і натиснув «Спробувати ще раз» — з'явилися 24 картки.
 - Консоль — помилок сторінки немає. Є лише `Failed to load resource` у сценаріях із навмисним обривом або відповіддю 500.
+
+## Feature 2
+
+### Prompt
+
+Додай над каталогом поле пошуку за ключовими словами.
+Коли нічого не знайдено, сторінка показує повідомлення про це.
+Готово, коли після введення запиту лишаються тільки картки, які йому відповідають. Коли нічого не знайдено, з'являється повідомлення про це..
+Перевір результат у браузері: покажи, що перевірив, що побачив і чого не перевірив.
+Якщо в консолі є помилки, наведи їх.
+Перед планом спитай мене про все, що незрозуміло.
+Після затвердження плану спершу створи в NOTES.md розділ «Feature 2» з підрозділами Prompt, Plan changes і Plan.
+У Prompt встав цей промпт без змін.
+У Plan changes перелічи українською, що я просив змінити в плані, або напиши None.
+У Plan встав затверджений план без змін, тільки зроби його заголовки на три рівні нижчими.
+
+### Plan changes
+
+None
+
+### Plan
+
+#### Keyword search for the painting catalog
+
+##### Context
+
+The catalog shows paintings from the Cleveland Museum of Art API, 24 per page, with "Завантажити ще". We need a search field above the catalog. After the user types a query, only matching cards stay. When nothing matches, the page shows a message.
+
+Facts checked before the plan:
+- The API supports `q`, and it works together with `type=Painting&has_image=1`. `q=portrait` → total 313. `q=copley` → total 3 (all by John Singleton Copley). `q=zzqxw` → total 0, `data: []`.
+- The server decides which fields `q` matches (title, artist, description and others). A found card may not show the keyword in its visible title or artist.
+- Vite 8.4.2 is installed. Vitest 5.1.2 supports Vite `^8.0.0`. @testing-library/react 16.3.3 supports React 19.
+
+Decisions from your answers: search through the API across all paintings; search while typing with a 400 ms delay; sync the query with `?q=` in the address; add automated tests with Vitest + Testing Library; browser check with Playwright from the scratchpad, as in Feature 1.
+
+##### Steps
+
+###### 1. Update NOTES.md
+
+Add the section "Feature 2" with the subsections Prompt, Plan changes and Plan, as you asked. Do this before any code.
+
+###### 2. API: `src/api.ts`
+
+- `fetchPaintings(skip, query, signal?)`: add the `q` parameter when `query.trim()` is not empty. Otherwise the request stays as now.
+
+###### 3. Page: `src/App.tsx`
+
+- State `query` (the input value). Its initial value comes from `?q=` in `window.location.search`.
+- State `searchQuery`: the trimmed query, updated 400 ms after the last keystroke (`setTimeout` in `useEffect`, cleared on change). On first render it equals the initial query, so the first request has no delay.
+- The existing first-load effect depends on `[reloadKey, searchQuery]`. At its start it aborts an in-flight "load more" request and resets `artworks`, `total`, `nextSkip`, `lastPageFull`, `isLoadingMore`, `loadMoreError`, `error`, and sets `status` to `loading`. It then calls `fetchPaintings(0, searchQuery, signal)`. The existing `AbortController` drops stale responses when the query changes fast.
+- `retry` keeps its behavior but uses the same reset (no duplicated reset code).
+- `loadMore` passes `searchQuery`, so "Завантажити ще" works for search results.
+- URL sync: when `searchQuery` changes, `history.replaceState` writes `?q=<query>`, or removes `q` when the query is empty. `replaceState`, so typing does not add history entries.
+- Search field between the header and the catalog: `<input type="search">` with a visible label "Пошук", placeholder "Назва, автор, ключове слово…". It stays visible while loading and on errors.
+- Empty result: if the query is not empty, show "За запитом «<query>» нічого не знайдено." Otherwise keep the existing "Картин не знайдено."
+- UI text in Ukrainian, as in the existing UI.
+
+###### 4. Automated tests
+
+New devDependencies (you chose them): `vitest`, `jsdom`, `@testing-library/react`, `@testing-library/dom`, `@testing-library/user-event`, `@testing-library/jest-dom`. Before setup I check the installed versions and the official Vitest docs for the config syntax.
+
+- `vite.config.ts`: add `test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'] }`.
+- `src/test/setup.ts`: imports `@testing-library/jest-dom/vitest` and runs `cleanup` after each test.
+- `package.json`: script `"test": "vitest run"`.
+- `src/App.test.tsx`, with `fetch` replaced by `vi.stubGlobal`. The fake API returns cards that depend on `q`:
+  1. Without a query, the page requests no `q` and shows all fake cards.
+  2. Typing "copley" sends a request with `q=copley`, and only the matching cards stay.
+  3. A query with no results shows "За запитом «…» нічого не знайдено." and no cards.
+  4. Clearing the field shows all cards again, and `q` disappears from the address.
+  5. Opening the page with `?q=copley` fills the field and sends the first request with `q=copley`.
+  6. Typing updates `?q=` in the address.
+- `src/api.test.ts`: `fetchPaintings` adds `q` for a query and omits it for an empty or whitespace-only query.
+
+###### 5. Check
+
+1. `npm test`, `npm run build` (includes `tsc`) and `npm run lint` must pass.
+2. Start `npm run dev` in the background.
+3. Playwright script in the scratchpad (not in package.json), real API:
+   - open the page, see 24 cards and the search field above them;
+   - type "copley", wait, see only 3 cards, all by Copley; the address has `?q=copley`; screenshot;
+   - type "zzqxw", see the "nothing found" message and no cards; screenshot;
+   - clear the field, see 24 cards again, `q` gone from the address;
+   - type "portrait", click "Завантажити ще", see 48 cards;
+   - open `/?q=copley` directly, see the field filled and 3 cards;
+   - collect console errors and warnings, and failed requests.
+4. Look at the screenshots myself.
+
+##### Report
+
+Results of the checks, what I saw (with screenshots), what I did not check (for example Safari and Firefox, slow networks, screen readers), the full text of any console errors, and decisions I made.
+
+##### Files
+
+Changed: `NOTES.md`, `src/api.ts`, `src/App.tsx`, `vite.config.ts`, `package.json`, `package-lock.json`.
+New: `src/test/setup.ts`, `src/App.test.tsx`, `src/api.test.ts`.
+No commit until you ask.
+
+### Partial search
+
+#### Prompt
+
+copley works, but copl - does not. 
+allow for partial search
+
+#### Причина
+
+API шукає лише цілі слова. Перевірив: `q=copl`, `q=copl*`, `title=nath` і `artists=copl` повертають 0 записів, а `q=copley` повертає 3.
+
+#### Рішення
+
+Ви обрали варіант «Індекс у браузері + API»:
+- Після відкриття сторінки у фоні завантажується список усіх 3964 картин: 4 запити по 1000 записів, ~4 МБ (≈1 МБ стиснуто).
+- Частковий збіг шукає в назві, авторі й даті, без урахування регістру. Кожне слово запиту має бути частиною цих полів.
+- До часткових збігів додаються збіги API за цілими словами в інших полях, наприклад в описі.
+- Поки список вантажиться, пошук працює через API лише за цілими словами. Під полем видно підказку. Якщо список не завантажився, підказка повідомляє про помилку.
+- Коли список готовий, «Завантажити ще» показує наступні 24 результати без нових запитів.
+
+#### Зміни
+
+- `src/api.ts`: нові `fetchAllPaintings` і `fetchMatchingIds`, спільна функція `requestPage`. Поведінка `fetchPaintings` не змінилася.
+- `src/search.ts`: нова функція `matchesQuery`.
+- `src/App.tsx`: пошук по списку, локальне «Завантажити ще», підказка під полем.
+- Тести: оновлено `src/App.test.tsx` і `src/api.test.ts`, додано `src/search.test.ts`.
+
+#### Перевірки
+
+- `npm test`: 25 тестів із 25 пройшли. Тест «finds paintings by part of a word» падає, якщо тимчасово повернути пошук лише цілих слів.
+- `npm run build`: збірка пройшла без помилок.
+- `npm run lint`: без попереджень.
+
+#### Browser check
+
+Headless Chromium через Playwright, справжній API, dev-сервер.
+- Перша сторінка з'явилася за 264 мс, під полем була підказка. Список усіх картин завантажився за 1,8 с, і підказка зникла.
+- «copl» — 3 картки, усі від John Singleton Copley, усі картинки завантажилися.
+- «NATH cop» — 1 картка, «Nathaniel Hurd».
+- «portr» — 24 картки, у назві кожної є «portr». Після «Завантажити ще» карток стало 48.
+- «mone» — 5 карток, усі від Claude Monet.
+- «zzqxw» — «За запитом «zzqxw» нічого не знайдено.», карток немає.
+- Очистив поле — знову 24 картки, `q` зникло з адреси.
+- Консоль — помилок і попереджень немає. Два запити мають `ERR_ABORTED` через повторний запуск ефектів у dev-режимі StrictMode.
+
+Не перевірено:
+- Повільне завантаження списку. Через curl запити займали від 7 до 33 с на сторінку, причина невідома.
+- Пошук до готовності списку в браузері. Цей режим покривають лише автотести.
+- Safari, Firefox, мобільні пристрої, production-збірка в браузері, екранні читачі.
+
+### Code review
+
+/code-review знайшов 8 проблем: 4 важливі (🔴 Important) і 4 дрібні (🟡 Nit). Щодо всіх знахідок ви вирішили: «fix all».
+
+1. 🔴 `src/App.tsx`: коли запит `id` до API не вдається, сторінка показує помилку, хоча індекс уже знайшов збіги. Рішення: виправити. Тепер сторінка показує збіги з індексу і напис «Не вдалося перевірити описи картин. Показано лише збіги в назві, авторі й даті.».
+2. 🔴 `src/App.tsx`: результати з індексу чекають на запит `id` до API, і весь цей час видно спінер. Рішення: виправити. Тепер збіги з індексу з'являються одразу, а збіги API додаються, коли запит завершиться.
+3. 🔴 `src/App.tsx`: якщо API поєднує слова через OR, запит із кількох слів може дати картки, які відповідають лише одному слову. Рішення: перевірити. API поєднує слова через AND: `monet` дає 12, `water` дає 199, `monet water` дає 3. Код не змінювався. Я додав коментар до `mergeResults` і тест.
+4. 🔴 `src/App.tsx`: коли індекс завантажується посеред пошуку, вже завантажені картки замінюються. Їх стає 24, і порядок змінюється. Рішення: виправити. Тепер картки зі сторінок API, які вже на екрані, лишаються першими в тому ж порядку, і їхня кількість не зменшується.
+5. 🟡 `src/App.tsx`: відповідь «Завантажити ще» може прийти після перемикання на індекс і змішати стан. Рішення: виправити. Тепер такий запит скасовується, коли приходять збіги API.
+6. 🟡 `src/App.tsx`: якщо індекс не завантажився, повторної спроби немає до перезавантаження сторінки. Рішення: виправити. У підказці з'явилася кнопка «Завантажити список ще раз». Кнопка «Спробувати ще раз» теж перезавантажує індекс після помилки.
+7. 🟡 `src/api.ts`: коли одна сторінка bulk-завантаження падає, решта запитів продовжує завантаження. Рішення: виправити. Тепер решта запитів скасовується.
+8. 🟡 `src/App.tsx`: з індексом результати йдуть у порядку індексу, а без індексу — у порядку API. Рішення: виправити. Тепер порядок такий: спершу картки, які вже на екрані зі сторінок API, потім збіги API в порядку API, потім збіги з індексу.
+
+### After review
+
+- Виправити всі 8 знахідок /code-review («fix all»).
+
+### Browser check
+
+Усі перевірки зроблено в headless Chromium через Playwright на dev-сервері і справжньому API. Слова «підмінив» і «затримав» означають, що відповідь API я змінив або притримав через `page.route`. Перевірку часткового пошуку описано в підрозділі «Partial search».
+
+Перший прохід, до часткового пошуку:
+- Відкрив сторінку — побачив 24 картки, над ними поле «Пошук» з підказкою «Назва, автор, ключове слово…».
+- Ввів «copley» — лишилися 3 картки («Nathaniel Hurd», «Catherine Greene», «Anna Dummer Powell»), усі від John Singleton Copley. В адресі з'явилося `?q=copley`.
+- Дочекався картинок на `/?q=copley` — усі 3 завантажилися.
+- Ввів «zzqxw» — побачив «За запитом «zzqxw» нічого не знайдено.», карток немає.
+- Очистив поле — знову 24 картки, `q` зникло з адреси.
+- Ввів «portrait» і натиснув «Завантажити ще» — стало 48 карток.
+- Відкрив `/?q=copley` — поле заповнене «copley», видно 3 картки.
+- Перезавантажив сторінку — запит «copley» лишився, видно 3 картки.
+- Консоль — помилок і попереджень немає. Деякі запити мають `ERR_ABORTED` через повторний запуск ефектів у StrictMode і очищення карток під час нового пошуку.
+
+Після рев'ю:
+- Ввів «portr» — картки з'явилися за 437 мс разом із затримкою пошуку 400 мс, без спінера. Видно 24 картки, у назві кожної є «portr».
+- Натиснув «Завантажити ще» — стало 48 карток.
+- Ввів «monet water» — побачив 3 картки: дві від Claude Monet і одну від Charles François Daubigny.
+- Підмінив запит `id` на відповідь 500 і ввів «copl» — побачив 3 картки Copley і напис «Не вдалося перевірити описи картин. Показано лише збіги в назві, авторі й даті.». Помилки сторінки немає.
+- Затримав індекс, відкрив `/?q=portrait`, натиснув «Завантажити ще», потім відпустив індекс — у першій спробі порядок змінився з 24-ї картки. Після виправлення повторив — 48 карток лишилися в тому ж порядку.
+- Підмінив індекс на відповідь 500 — під полем побачив червону підказку з кнопкою «Завантажити список ще раз».
+- Прибрав підміну, натиснув «Завантажити список ще раз» і ввів «copl» — підказка зникла, видно 3 картки Copley.
+- Консоль — помилок і попереджень немає, крім `Failed to load resource` у сценаріях із навмисною відповіддю 500.

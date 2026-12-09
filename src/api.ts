@@ -28,6 +28,8 @@ export interface ArtworksResponse {
 const NETWORK_ERROR = "Немає з'єднання з сервером. Перевірте інтернет і спробуйте ще раз."
 const FORMAT_ERROR = 'Сервер повернув дані в неочікуваному форматі.'
 
+const ARTWORK_FIELDS = 'id,title,creation_date,creators,images'
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -40,21 +42,28 @@ function isArtworksResponse(value: unknown): value is ArtworksResponse {
   )
 }
 
-// Note: the API documents an `orderby` parameter, but every value we tried
-// returns zero records, so the request relies on the API's default order.
-// Callers must not assume pages never overlap; see `appendUnique`.
-export async function fetchPaintings(
-  skip: number,
-  signal?: AbortSignal,
-): Promise<ArtworksResponse> {
-  const params = new URLSearchParams({
-    type: 'Painting',
-    has_image: '1',
-    limit: String(PAGE_SIZE),
-    skip: String(skip),
-    fields: 'id,title,creation_date,creators,images',
-  })
+interface IdsResponse {
+  info: {
+    total: number
+  }
+  data: { id: number }[]
+}
 
+function isIdsResponse(value: unknown): value is IdsResponse {
+  if (!isRecord(value) || !isRecord(value.info) || !Array.isArray(value.data)) return false
+  if (typeof value.info.total !== 'number') return false
+  return value.data.every((item) => isRecord(item) && typeof item.id === 'number')
+}
+
+function paintingParams(): URLSearchParams {
+  return new URLSearchParams({ type: 'Painting', has_image: '1' })
+}
+
+async function requestPage<T>(
+  params: URLSearchParams,
+  isValid: (value: unknown) => value is T,
+  signal?: AbortSignal,
+): Promise<T> {
   let response: Response
   try {
     response = await fetch(`${API_URL}?${params}`, { signal })
@@ -75,13 +84,93 @@ export async function fetchPaintings(
     throw new Error(FORMAT_ERROR, { cause: error })
   }
 
-  if (!isArtworksResponse(body)) {
+  if (!isValid(body)) {
     throw new Error(FORMAT_ERROR)
   }
   return body
 }
 
-export function appendUnique(current: Artwork[], incoming: Artwork[]): Artwork[] {
+// The largest page the API accepts.
+const BULK_PAGE_SIZE = 1000
+
+// Loads every record for `params`: the first page gives the total, the rest
+// load in parallel.
+async function requestAllPages<T extends { id: number }>(
+  params: URLSearchParams,
+  isValid: (value: unknown) => value is { info: { total: number }; data: T[] },
+  signal?: AbortSignal,
+): Promise<T[]> {
+  const pageParams = (skip: number) => {
+    const result = new URLSearchParams(params)
+    result.set('limit', String(BULK_PAGE_SIZE))
+    result.set('skip', String(skip))
+    return result
+  }
+
+  const first = await requestPage(pageParams(0), isValid, signal)
+  const skips: number[] = []
+  if (first.data.length === BULK_PAGE_SIZE) {
+    for (let skip = BULK_PAGE_SIZE; skip < first.info.total; skip += BULK_PAGE_SIZE) {
+      skips.push(skip)
+    }
+  }
+
+  // When one page fails, cancel the others instead of downloading data that
+  // is thrown away. The caller's signal still cancels all of them.
+  const controller = new AbortController()
+  const abortAll = () => controller.abort()
+  signal?.addEventListener('abort', abortAll, { once: true })
+  try {
+    const rest = await Promise.all(
+      skips.map((skip) =>
+        requestPage(pageParams(skip), isValid, controller.signal).catch((error: unknown) => {
+          controller.abort()
+          throw error
+        }),
+      ),
+    )
+    return [first, ...rest].reduce<T[]>((all, page) => appendUnique(all, page.data), [])
+  } finally {
+    signal?.removeEventListener('abort', abortAll)
+  }
+}
+
+// Note: the API documents an `orderby` parameter, but every value we tried
+// returns zero records, so the request relies on the API's default order.
+// Callers must not assume pages never overlap; see `appendUnique`.
+// The API `q` matches whole words only; see `fetchAllPaintings` for partial search.
+export async function fetchPaintings(
+  skip: number,
+  query: string,
+  signal?: AbortSignal,
+): Promise<ArtworksResponse> {
+  const params = paintingParams()
+  params.set('limit', String(PAGE_SIZE))
+  params.set('skip', String(skip))
+  params.set('fields', ARTWORK_FIELDS)
+  const keywords = query.trim()
+  if (keywords) params.set('q', keywords)
+
+  return requestPage(params, isArtworksResponse, signal)
+}
+
+// Every painting, for partial-word search in the browser. About 4 MB.
+export async function fetchAllPaintings(signal?: AbortSignal): Promise<Artwork[]> {
+  const params = paintingParams()
+  params.set('fields', ARTWORK_FIELDS)
+  return requestAllPages(params, isArtworksResponse, signal)
+}
+
+// Ids of all paintings the API `q` matches (whole words, in any field).
+export async function fetchMatchingIds(query: string, signal?: AbortSignal): Promise<Set<number>> {
+  const params = paintingParams()
+  params.set('fields', 'id')
+  params.set('q', query.trim())
+  const records = await requestAllPages(params, isIdsResponse, signal)
+  return new Set(records.map((record) => record.id))
+}
+
+export function appendUnique<T extends { id: number }>(current: T[], incoming: T[]): T[] {
   const seen = new Set(current.map((artwork) => artwork.id))
   const result = [...current]
   for (const artwork of incoming) {
