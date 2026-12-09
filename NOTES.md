@@ -1,5 +1,7 @@
 # Notes
 
+Сайт на GitHub Pages: https://nda-3000.github.io/agent-development-course/
+
 ## Feature 1
 
 ### Prompt
