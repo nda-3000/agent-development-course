@@ -8,6 +8,7 @@ import {
   type Artwork,
 } from './api'
 import { ArtworkCard } from './components/ArtworkCard'
+import { ArtworkDetailsDialog } from './components/ArtworkDetailsDialog'
 import { ThemeToggle } from './components/ThemeToggle'
 import { mergeResults } from './search'
 
@@ -97,6 +98,8 @@ function App() {
   // Cards on screen after the last render, so the switch to index results
   // keeps them in place.
   const shownRef = useRef<ShownCards>({ query: '', ids: [], fromApiPages: false })
+  // The card whose details window is open.
+  const [selected, setSelected] = useState<Artwork | null>(null)
 
   // Clear the catalog before the results load again.
   const resetCatalog = () => {
@@ -373,7 +376,7 @@ function App() {
             ) : (
               <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {visibleArtworks.map((artwork) => (
-                  <ArtworkCard key={artwork.id} artwork={artwork} />
+                  <ArtworkCard key={artwork.id} artwork={artwork} onOpen={() => setSelected(artwork)} />
                 ))}
               </div>
             )}
@@ -402,6 +405,14 @@ function App() {
           </>
         )}
       </main>
+
+      {selected && (
+        <ArtworkDetailsDialog
+          key={selected.id}
+          artwork={selected}
+          onClose={() => setSelected(null)}
+        />
+      )}
     </div>
   )
 }

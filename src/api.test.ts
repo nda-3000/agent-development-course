@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fetchAllPaintings, fetchMatchingIds, fetchPaintings } from './api'
+import { fetchAllPaintings, fetchArtwork, fetchMatchingIds, fetchPaintings } from './api'
 
 function stubFetch() {
   const fetchMock = vi.fn(async () =>
@@ -100,5 +100,34 @@ describe('requestAllPages via fetchAllPaintings', () => {
     await expect(fetchAllPaintings()).rejects.toThrow('код 500')
     expect(signals).toHaveLength(2)
     expect(signals.every((signal) => signal.aborted)).toBe(true)
+  })
+})
+
+describe('fetchArtwork', () => {
+  it('requests one record by id with the detail fields', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ data: { id: 7, title: 'Seven' } }), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const record = await fetchArtwork(7)
+
+    expect(record).toEqual({ id: 7, title: 'Seven' })
+    const [input] = fetchMock.mock.calls[0] as unknown as [string]
+    const url = new URL(input)
+    expect(url.pathname).toBe('/api/artworks/7')
+    expect(url.searchParams.get('fields')?.split(',')).toEqual(
+      expect.arrayContaining(['title', 'technique', 'description', 'did_you_know', 'url']),
+    )
+  })
+
+  it('reports a missing record', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })))
+    await expect(fetchArtwork(999)).rejects.toThrow('Сервер відповів помилкою (код 404).')
+  })
+
+  it('rejects a body without data', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })))
+    await expect(fetchArtwork(1)).rejects.toThrow('Сервер повернув дані в неочікуваному форматі.')
   })
 })

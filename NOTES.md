@@ -469,3 +469,161 @@ No new dependencies. No commit until you ask.
 - Натиснув кнопку світлої теми у вкладці A — вкладка B стала світлою, її кнопка «Увімкнути темну тему».
 - Натиснув кнопку темної теми у вкладці B — вкладка A стала темною, збережено `dark`.
 - Переглянув консоль — помилок і попереджень немає.
+
+## Feature 4
+
+### Prompt
+
+Додай перегляд інформації про картку/картину.
+Готово, коли клік на картку відкриває модальне вікно з докладнішими даними про елемент. Вікно закривається кнопкою, клавішею Esc і кліком поза ним. У вікні немає undefined, null і порожніх полів.
+Перевір результат у браузері: покажи, що перевірив, що побачив і чого не перевірив.
+Якщо в консолі є помилки, наведи їх.
+Перед планом спитай мене про все, що незрозуміло.
+Після затвердження плану спершу створи в NOTES.md розділ «Feature 4» з підрозділами Prompt, Plan changes і Plan.
+У Prompt встав цей промпт без змін.
+У Plan changes перелічи українською, що я просив змінити в плані, або напиши None.
+У Plan встав затверджений план без змін, тільки зроби його заголовки на три рівні нижчими.
+
+### Plan changes
+
+None
+
+### Plan
+
+#### Painting details in a modal window
+
+##### Context
+
+A card shows only the image, the title, the artist and the date. We need a detail view: a click on a card opens a modal window with more data about the painting. The window closes with a button, with Esc and with a click outside it. The window shows no `undefined`, `null` or empty fields.
+
+Decisions from your answers:
+- Fields: main data (full artist with life dates, date, technique, measurements), museum data (department, collection, culture, accession number, credit line, gallery), texts (description, "did you know"), and a link to the painting's page on the museum site. Title and image are always there.
+- Data source: on open, one request `GET /api/artworks/{id}`. Title, image, artist and date from the card show at once; the rest after the response, with a spinner and an error message with a retry button.
+- HTML in texts (for example `<em>`): show as plain text, tags removed.
+
+Facts checked before the plan:
+- `GET https://openaccess-api.clevelandart.org/api/artworks/{id}?fields=...` returns `{ "data": { ... } }`. An unknown id returns 404.
+- Field names in a real record: `technique`, `measurements`, `department`, `collection`, `culture` (array of strings), `accession_number`, `creditline`, `current_location`, `description`, `did_you_know`, `url`, `creators[].description`. Many of them can be `null`, `""` or `[]`.
+- Field values are in English. Labels in the window are in Ukrainian, as the rest of the UI.
+- jsdom 31 in the project has no `HTMLDialogElement.showModal()`.
+
+##### Steps
+
+###### 1. Update NOTES.md
+
+Add the section "Feature 4" with the subsections Prompt, Plan changes and Plan, as you asked. Do this before any code.
+
+###### 2. API: `src/api.ts`
+
+- `requestPage` builds the URL from `API_URL` + params. Let it also take a path (the id), so the single-record request reuses the same network, status and format error handling. Existing calls do not change.
+- New `interface ArtworkDetails extends Artwork` with the extra fields (all optional / nullable).
+- New `fetchArtwork(id, signal)`: requests only the needed fields, validates `{ data: { id: number, title: string } }`, returns `data`. A 404 gives the existing message "Сервер відповів помилкою (код 404)."
+
+###### 3. Field list: new `src/details.ts`
+
+- `toPlainText(html)`: removes tags with `DOMParser` (`textContent`, never `innerHTML`), collapses whitespace, trims.
+- `getDetailRows(details)`: returns `{ label, value }[]` in a fixed order and keeps a row only if its value is a non-empty string after `toPlainText`. Arrays (`culture`, several creators) are joined with ", " / "; " after empty items are removed. Labels: Автор, Дата, Техніка, Розміри, Відділ, Колекція, Культура, Інвентарний номер, Надходження (credit line), Зал, Опис, Цікавий факт.
+- `getMuseumUrl(details)`: the `url` only if it starts with `https://` or `http://`; otherwise `null` (the link is hidden).
+
+###### 4. Window: new `src/components/ArtworkDetailsDialog.tsx`
+
+- Native `<dialog>` opened with `showModal()`: the browser gives Esc handling, focus inside the window, an inert page behind it, focus back to the card after close.
+- Close in three ways: the "×" button (`aria-label="Закрити"`); Esc (the `cancel` event → `onClose`); a click on the backdrop (the click target is the `<dialog>` itself; the content is an inner element that fills it).
+- `aria-labelledby` points at the title. Max height 90vh, content scrolls inside. Page scroll is locked while the window is open (`overflow: hidden` on `<html>`, restored on close).
+- Layout: image (`images.web.url`, or "Зображення відсутнє"), title, then a definition list (`<dl>`) of the rows, then the link "Сторінка картини на сайті музею" (`target="_blank"`, `rel="noreferrer"`).
+- Before the response: the rows built from the card data (artist, date) and a spinner "Завантаження…". On error: "Не вдалося завантажити дані про картину." + message + button "Спробувати ще раз".
+- The request is aborted when the window closes or another card opens. Dark-theme classes as in the rest of the app.
+
+###### 5. Card and page
+
+- `src/components/ArtworkCard.tsx`: new prop `onOpen`. The card content is wrapped in a `<button type="button">` that fills the card, so it works with mouse and keyboard; visible focus ring; `aria-haspopup="dialog"`. The look of the card does not change otherwise.
+- `src/App.tsx`: state `selected: Artwork | null`; `onOpen={() => setSelected(artwork)}`; render `<ArtworkDetailsDialog>` when `selected` is set. No other logic changes.
+
+###### 6. Automated tests
+
+- `src/test/setup.ts`: a small stub for `showModal()` / `close()` if jsdom lacks them (sets/removes `open` and fires `close`). The real Esc and backdrop behavior is checked in the browser (step 7).
+- New `src/details.test.ts`: `toPlainText` removes tags and entities; `getDetailRows` drops `null`, `""`, whitespace-only, empty arrays and arrays of empty strings, and never returns the strings "undefined"/"null"; `getMuseumUrl` rejects a non-http URL.
+- New `src/ArtworkDetailsDialog.test.tsx` (through `App` with a faked `fetch`, as in `src/App.test.tsx`):
+  1. Click a card → a dialog with the title opens; after the response the rows show; empty fields are absent; the text of the dialog has no "undefined" or "null".
+  2. The close button closes it; the `cancel` event (Esc) closes it; a click on the dialog backdrop closes it; a click inside the content does not.
+  3. A failed request shows the error and the retry button; retry loads the data.
+  4. `fetchArtwork` in `src/api.test.ts`: URL with the id and fields; 404 → error message.
+
+###### 7. Check
+
+1. `npm test`, `npm run build` and `npm run lint` must pass.
+2. Start `npm run dev` in the background.
+3. Playwright script in the scratchpad (not in package.json), as before, on the real API:
+   - click the first card: the window opens with the title, image and fields; screenshot;
+   - read the window text: no "undefined", "null", no label without a value;
+   - close with the button, with Esc, with a click outside (on the backdrop): the window closes each time; a click inside does not close it;
+   - open with the keyboard (Tab to a card, Enter), close with Esc: focus is back on the card;
+   - open several cards (including one from a search) to see records with fewer fields;
+   - delay the detail response: spinner visible; make it fail: error and retry visible; screenshots;
+   - dark theme and 375 px width: screenshots;
+   - collect console errors and warnings.
+4. Look at the screenshots myself.
+
+##### Report
+
+Results of the checks, what I saw (with screenshots), what I did not check (for example Safari and Firefox, screen readers, every record of the API), the full text of any console errors, and decisions I made.
+
+##### Files
+
+Changed: `NOTES.md`, `src/api.ts`, `src/api.test.ts`, `src/App.tsx`, `src/components/ArtworkCard.tsx`, `src/test/setup.ts`.
+New: `src/details.ts`, `src/details.test.ts`, `src/components/ArtworkDetailsDialog.tsx`, `src/ArtworkDetailsDialog.test.tsx`.
+No new dependencies. No commit until you ask.
+
+### Code review
+
+/code-review знайшов 5 проблем: 1 важливу (🔴 Important) і 4 дрібні (🟡 Nit). Щодо всіх знахідок ви вирішили: «fix all».
+
+1. 🔴 `src/api.ts`: `isDetailsResponse` перевіряє лише `id` і `title`. Якщо API поверне `creators` не масивом (наприклад, `{}`), `getDetailRows` падає під час рендеру, і сторінка стає порожньою. Рішення: виправити. `getDetailRows` тепер бере автора тільки зі справжнього масиву об'єктів. Посилання на зображення береться, лише якщо це рядок, інакше у вікні «Зображення відсутнє».
+2. 🟡 `src/details.ts`: `toPlainText` пропускав через HTML-парсер усі поля, тому текст у кутових дужках зникав. Наприклад, назва `Study <after Rembrandt>` ставала `Study`. Рішення: виправити. Нова функція `toCleanText` лише прибирає зайві пробіли в назві, техніці, розмірах та інших простих полях. HTML розбирається тільки в «Опис» і «Цікавий факт».
+3. 🟡 `src/components/ArtworkDetailsDialog.tsx`: якщо натиснути мишу на тлі й відпустити всередині вікна, вікно закривалося. Рішення: виправити. Тепер вікно закривається, лише коли і натискання, і відпускання були на тлі.
+4. 🟡 `src/components/ArtworkDetailsDialog.tsx`: `overflow: hidden` на `<html>` прибирає класичну смугу прокрутки, і сторінка позаду зсувається на її ширину. Рішення: виправити. Поки вікно відкрите, сторінка має правий відступ на ширину смуги прокрутки. Після закриття відступ прибирається.
+5. 🟡 `src/components/ArtworkCard.tsx`: шар кнопки накриває всю картку, тому текст на картці не можна виділити. Рішення: виправити. Автор і дата тепер лежать над шаром кнопки, їх можна виділити. Простий клік на них відкриває вікно, а клік у кінці виділення — ні. Назву виділити все ще не можна, бо вона всередині кнопки.
+
+### After review
+
+- Виправити всі 5 знахідок /code-review («fix all»).
+
+### Browser check
+
+Усі перевірки зроблено в headless Chromium через Playwright на dev-сервері і справжньому API.
+
+Перший прохід, до рев'ю:
+- Клікнув на картинку першої картки — вікно не відкрилося: у dev-режимі `StrictMode` двічі запускав ефект, і cleanup закривав щойно відкрите вікно. Після виправлення клік відкриває вікно.
+- Клікнув на картинку картки «Nathaniel Hurd» — вікно відкрилося: назва, зображення, 12 полів, посилання «Сторінка картини на сайті музею»; сторінка позаду не прокручується.
+- Прокрутив вміст вікна донизу — видно «Опис», «Цікавий факт» і посилання на сайт музею.
+- Натиснув кнопку «Закрити» — вікно закрилося, фокус повернувся на картку, прокрутка сторінки повернулася.
+- Натиснув Esc — вікно закрилося.
+- Клікнув на заголовок усередині вікна — вікно лишилося відкритим.
+- Затиснув мишу у вікні й відпустив на тлі — вікно лишилося відкритим.
+- Клікнув на тло — вікно закрилося.
+- Перейшов клавішею Tab на картку і натиснув Enter — вікно відкрилося, фокус у вікні; після Esc фокус повернувся на ту саму картку.
+- Відкрив по черзі ще 11 карток — у кожній 12 полів, порожніх значень немає, `undefined` і `null` немає.
+- Ввів у пошук «monet» і відкрив картку «The Red Kerchief» — 12 полів, порожніх значень, `undefined` і `null` немає.
+- Ввів у пошук «Lake Scene» і відкрив картку — 7 полів (Дата, Техніка, Відділ, Колекція, Культура, Інвентарний номер, Надходження); автора, розмірів, залу, опису й цікавого факту немає, бо API їх не дає.
+- Затримав відповідь із даними картини на 3 с і відкрив картку — видно спінер «Завантаження…», а автор, дата й інвентарний номер видно одразу.
+- Обірвав запит даних картини — у вікні «Не вдалося завантажити дані про картину.», «Немає з'єднання з сервером. Перевірте інтернет і спробуйте ще раз.» і кнопка «Спробувати ще раз».
+- Натиснув «Спробувати ще раз» — дані завантажилися, 12 полів.
+- Увімкнув темну тему, звузив вікно до 375 px і відкрив картку — вікно читається, нічого не перекривається; клік на тло закрив вікно.
+- Натиснув Esc, потім відкрив картку кліком — навколо вмісту вікна була синя рамка фокусу браузера. Після виправлення фокус на кнопці «Закрити», синьої рамки немає.
+- Перейшов клавішею Tab на картку — кільця фокусу не було видно. Після виправлення видно внутрішнє кільце у світлій і темній темі.
+- Переглянув консоль — помилок від застосунку немає; єдина помилка `Failed to load resource: net::ERR_FAILED` з'явилася на кроці, де я навмисно обірвав запит.
+
+Після рев'ю:
+- Затиснув мишу на тлі й відпустив усередині вікна — вікно лишилося відкритим.
+- Затиснув мишу у вікні й відпустив на тлі — вікно лишилося відкритим.
+- Клікнув на тло — вікно закрилося.
+- Двічі клікнув на дату на картці — текст не виділився, вікно після цього закрите.
+- Виділив перетягуванням дату «c. 1765» — текст виділився, вікно не відкрилося.
+- Виділив перетягуванням автора «John Singleton Copley» — текст виділився, вікно не відкрилося.
+- Клікнув на автора одразу після виділення — у першому прогоні вікно не відкрилося; у другому відкрилося з першого кліку; у третьому перший клік зняв виділення, а другий відкрив вікно.
+- Клікнув на дату — вікно відкрилося.
+- Клікнув на картинку — вікно відкрилося.
+- Клікнув на порожнє місце праворуч від автора — вікно відкрилося.
+- Перейшов клавішею Tab на картку і натиснув Enter — вікно відкрилося.
+- Задав смугу прокрутки 15 px і відкрив картку — сторінка отримала правий відступ 15px, четверта картка лишилася на x = 958.75; після Esc відступ прибрано, картка на тому ж місці.
+- Переглянув консоль — помилок і попереджень немає.

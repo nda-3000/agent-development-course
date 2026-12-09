@@ -18,6 +18,22 @@ export interface Artwork {
   } | null
 }
 
+// Extra fields for the detail window. The API may return null, "" or [] for
+// any of them.
+export interface ArtworkDetails extends Artwork {
+  technique?: string | null
+  measurements?: string | null
+  department?: string | null
+  collection?: string | null
+  culture?: (string | null)[] | null
+  accession_number?: string | null
+  creditline?: string | null
+  current_location?: string | null
+  description?: string | null
+  did_you_know?: string | null
+  url?: string | null
+}
+
 export interface ArtworksResponse {
   info: {
     total: number
@@ -59,14 +75,16 @@ function paintingParams(): URLSearchParams {
   return new URLSearchParams({ type: 'Painting', has_image: '1' })
 }
 
+// `path` is added after API_URL, for example the id of one record.
 async function requestPage<T>(
   params: URLSearchParams,
   isValid: (value: unknown) => value is T,
   signal?: AbortSignal,
+  path = '',
 ): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`${API_URL}?${params}`, { signal })
+    response = await fetch(`${API_URL}${path}?${params}`, { signal })
   } catch (error) {
     if (signal?.aborted) throw error
     throw new Error(NETWORK_ERROR, { cause: error })
@@ -168,6 +186,28 @@ export async function fetchMatchingIds(query: string, signal?: AbortSignal): Pro
   params.set('q', query.trim())
   const records = await requestAllPages(params, isIdsResponse, signal)
   return new Set(records.map((record) => record.id))
+}
+
+const DETAIL_FIELDS = [
+  ARTWORK_FIELDS,
+  'technique,measurements,department,collection,culture,accession_number',
+  'creditline,current_location,description,did_you_know,url',
+].join(',')
+
+function isDetailsResponse(value: unknown): value is { data: ArtworkDetails } {
+  return (
+    isRecord(value) &&
+    isRecord(value.data) &&
+    typeof value.data.id === 'number' &&
+    typeof value.data.title === 'string'
+  )
+}
+
+// One painting with the fields of the detail window.
+export async function fetchArtwork(id: number, signal?: AbortSignal): Promise<ArtworkDetails> {
+  const params = new URLSearchParams({ fields: DETAIL_FIELDS })
+  const body = await requestPage(params, isDetailsResponse, signal, String(id))
+  return body.data
 }
 
 export function appendUnique<T extends { id: number }>(current: T[], incoming: T[]): T[] {
