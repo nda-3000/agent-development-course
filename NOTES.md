@@ -324,3 +324,148 @@ Headless Chromium через Playwright, справжній API, dev-серве�
 - Підмінив індекс на відповідь 500 — під полем побачив червону підказку з кнопкою «Завантажити список ще раз».
 - Прибрав підміну, натиснув «Завантажити список ще раз» і ввів «copl» — підказка зникла, видно 3 картки Copley.
 - Консоль — помилок і попереджень немає, крім `Failed to load resource` у сценаріях із навмисною відповіддю 500.
+
+## Feature 3
+
+### Prompt
+
+Додай перемикач світлої і темної теми.
+Вибрана тема зберігається після перезавантаження сторінки.
+Готово, коли на сторінці є перемикач світлої і темної теми. Вибрана тема лишається після перезавантаження.
+Перевір результат у браузері: покажи, що перевірив, що побачив і чого не перевірив.
+Якщо в консолі є помилки, наведи їх.
+Перед планом спитай мене про все, що незрозуміло.
+Після затвердження плану спершу створи в NOTES.md розділ «Feature 3» з підрозділами Prompt, Plan changes і Plan.
+У Prompt встав цей промпт без змін.
+У Plan changes перелічи українською, що я просив змінити в плані, або напиши None.
+У Plan встав затверджений план без змін, тільки зроби його заголовки на три рівні нижчими.
+
+### Plan changes
+
+None
+
+### Plan
+
+#### Light and dark theme toggle
+
+##### Context
+
+The catalog has only a light look now (`bg-stone-50`, `text-stone-900`, white cards). We need a toggle for a light and a dark theme. The chosen theme must stay after a page reload.
+
+Decisions from your answers:
+- With nothing saved, the theme follows the system (`prefers-color-scheme`). After the first click the choice is saved and no longer follows the system.
+- Two states: light and dark.
+- An icon button (sun/moon) to the right of the heading "Каталог картин".
+
+Facts checked before the plan:
+- Tailwind 4 (`@tailwindcss/vite`), `src/index.css` has only `@import "tailwindcss"`. By default the `dark:` variant follows `prefers-color-scheme`, so a manual toggle needs a class-based variant. Before the change I check the installed Tailwind version and its official docs for the exact syntax (expected: `@custom-variant dark (&:where(.dark, .dark *));`).
+- Colors are hard-coded in `src/App.tsx` and `src/components/ArtworkCard.tsx`. There is no theme code yet.
+- jsdom has no `window.matchMedia`, so the code must work without it.
+
+##### Steps
+
+###### 1. Update NOTES.md
+
+Add the section "Feature 3" with the subsections Prompt, Plan changes and Plan, as you asked. Do this before any code.
+
+###### 2. Theme logic: new `src/theme.ts`
+
+- `type Theme = 'light' | 'dark'`, storage key `'theme'` in `localStorage`.
+- `getInitialTheme()`: the saved value if it is `'light'` or `'dark'`; otherwise `matchMedia('(prefers-color-scheme: dark)')` if it exists; otherwise `'light'`. Wrap `localStorage` access in `try/catch` (it can throw in private mode).
+- `applyTheme(theme)`: toggles the class `dark` on `document.documentElement` and sets `style.colorScheme` (so native controls such as the search field and scrollbars match).
+- `saveTheme(theme)`: writes to `localStorage`, errors ignored.
+
+###### 3. No flash on load: `index.html`
+
+A small inline script in `<head>` does the same as `getInitialTheme` + `applyTheme` before React loads. Without it, a dark page shows white for a moment on reload.
+
+###### 4. CSS: `src/index.css`
+
+Add the class-based `dark` custom variant (syntax checked in the docs).
+
+###### 5. Toggle: new `src/components/ThemeToggle.tsx`
+
+- State from `getInitialTheme()`. On click: switch, `applyTheme`, `saveTheme`.
+- `<button type="button">` with an inline SVG icon (moon in light theme, sun in dark theme). No new dependency.
+- `aria-label` in Ukrainian, as the existing UI: "Увімкнути темну тему" / "Увімкнути світлу тему". `aria-pressed` is not used, because the label already says the action.
+
+###### 6. Dark styles
+
+- `src/App.tsx`: the header becomes a flex row with the heading block on the left and `<ThemeToggle />` on the right. Add `dark:` classes to the page background and text, the link, the search label and field, the hints, the spinner, the error box, the "nothing found" text and the "Завантажити ще" button.
+- `src/components/ArtworkCard.tsx`: `dark:` classes for the card background, ring, image placeholder and texts.
+- Palette: `stone-950`/`stone-900` backgrounds, `stone-100`/`stone-400` texts, red shades for errors that stay readable on dark.
+- No other logic in `App.tsx` changes.
+
+###### 7. Automated tests: new `src/theme.test.tsx`
+
+1. With nothing saved and no `matchMedia`, the page is light, the button says "Увімкнути темну тему".
+2. With a stubbed `matchMedia` that prefers dark, the page starts dark.
+3. Click → `<html>` gets the class `dark`, `localStorage.theme === 'dark'`, the label changes. Second click → back to light, saved `'light'`.
+4. A saved `'dark'` wins over a system preference for light (simulates a reload).
+5. An invalid saved value is ignored.
+`localStorage` and the `dark` class are cleared after each test (in the test file).
+
+###### 8. Check
+
+1. `npm test`, `npm run build` and `npm run lint` must pass.
+2. Start `npm run dev` in the background.
+3. Playwright script in the scratchpad (not in package.json), as before:
+   - open the page with `colorScheme: 'light'`: light page, toggle visible next to the heading; screenshot;
+   - click the toggle: page dark, `<html class="dark">`, `localStorage.theme = 'dark'`; screenshot;
+   - reload: still dark; screenshot;
+   - click again, reload: light stays;
+   - new context with `colorScheme: 'dark'` and empty storage: page starts dark;
+   - check the loading state and a search with no results in the dark theme (screenshots);
+   - collect console errors and warnings.
+4. Look at the screenshots myself.
+
+##### Report
+
+Results of the checks, what I saw (with screenshots), what I did not check (for example Safari and Firefox, contrast measured with tools, screen readers), the full text of any console errors, and decisions I made.
+
+##### Files
+
+Changed: `NOTES.md`, `index.html`, `src/index.css`, `src/App.tsx`, `src/components/ArtworkCard.tsx`.
+New: `src/theme.ts`, `src/components/ThemeToggle.tsx`, `src/theme.test.tsx`.
+No new dependencies. No commit until you ask.
+
+### Code review
+
+/code-review знайшов 6 проблем: 1 важливу (🔴 Important), 1 давню (🟣 Pre-existing) і 4 дрібні (🟡 Nit). Щодо всіх знахідок ви вирішили: «fix all».
+
+1. 🔴 `src/App.tsx`: у темній темі спінер у кнопці «Завантажити ще» не видно: світла дуга на світлій кнопці. Рішення: виправити. Спінер у кнопці тепер має власні кольори: біла дуга на темній кнопці, темна дуга на світлій кнопці.
+2. 🟣 `src/App.tsx`: у світлій темі спінер у кнопці «Завантажити ще» теж ледь видно: темна дуга на темній кнопці. Рішення: виправити тим самим зміненням, що й пункт 1.
+3. 🟡 `src/components/ThemeToggle.tsx`: якщо користувач ще не вибрав тему, сторінка не реагує, коли змінюється тема системи. Рішення: виправити. Тепер перемикач слухає зміни `prefers-color-scheme`. Після вибору користувача тема системи вже не впливає.
+4. 🟡 `src/components/ThemeToggle.tsx`: інші відкриті вкладки не оновлюються після перемикання. Рішення: виправити. Тепер перемикач слухає подію `storage` і бере тему, вибрану в іншій вкладці.
+5. 🟡 `index.html`: вбудований скрипт повторює логіку з `src/theme.ts`, і жоден тест його не перевіряє. Рішення: виправити. Тест у `src/theme.test.tsx` запускає цей скрипт у шести випадках і порівнює результат із `getInitialTheme` + `applyTheme`.
+6. 🟡 `src/components/ArtworkCard.tsx`: у темній темі автор і дата мають однаковий колір. Рішення: виправити. Автор тепер `dark:text-stone-300`, дата лишилася `dark:text-stone-400`.
+
+### After review
+
+- Виправити всі 6 знахідок /code-review («fix all»).
+
+### Browser check
+
+Усі перевірки зроблено в headless Chromium через Playwright на dev-сервері і справжньому API.
+
+Перший прохід, до рев'ю:
+- Відкрив сторінку з light-темою системи, нічого не збережено — сторінка світла, праворуч від заголовка кнопка з місяцем «Увімкнути темну тему», 24 картки.
+- Натиснув кнопку — сторінка темна, `<html class="dark">`, `localStorage.theme = "dark"`, кнопка тепер «Увімкнути світлу тему».
+- Перезавантажив сторінку — лишилася темна, на кнопці сонце; клас `dark` уже є на DOMContentLoaded, до запуску React.
+- Ввів «zzqxw» у темній темі — повідомлення «нічого не знайдено» читається, поле пошуку темне.
+- Натиснув кнопку, щоб увімкнути світлу тему, і перезавантажив сторінку — лишилася світла, збережено `light`.
+- Відкрив сторінку з dark-темою системи, нічого не збережено, відповіді API затримано — сторінка одразу темна, спінер завантаження видно.
+- Змінив ширину вікна на 375 px у темній темі — кнопка поруч із заголовком, нічого не перекривається.
+- Переглянув консоль — помилок і попереджень немає.
+
+Після рев'ю:
+- У світлій темі затримав другу сторінку каталогу і натиснув «Завантажити ще» — у кнопці видно спінер з білою дугою.
+- У темній темі затримав другу сторінку каталогу і натиснув «Завантажити ще» — у кнопці видно спінер з темною дугою.
+- Подивився на першу картку в темній темі — автор світліший за дату.
+- Нічого не збережено, змінив тему системи на темну — сторінка стала темною.
+- Змінив тему системи назад на світлу — сторінка стала світлою.
+- Натиснув кнопку, щоб увімкнути темну тему, потім змінив тему системи на темну і на світлу — сторінка лишилася темною.
+- Відкрив другу вкладку B — вона темна, як вкладка A.
+- Натиснув кнопку світлої теми у вкладці A — вкладка B стала світлою, її кнопка «Увімкнути темну тему».
+- Натиснув кнопку темної теми у вкладці B — вкладка A стала темною, збережено `dark`.
+- Переглянув консоль — помилок і попереджень немає.

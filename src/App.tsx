@@ -8,6 +8,7 @@ import {
   type Artwork,
 } from './api'
 import { ArtworkCard } from './components/ArtworkCard'
+import { ThemeToggle } from './components/ThemeToggle'
 import { mergeResults } from './search'
 
 type Status = 'loading' | 'success' | 'error'
@@ -37,11 +38,26 @@ function getInitialQuery(): string {
   return new URLSearchParams(window.location.search).get('q') ?? ''
 }
 
-function Spinner({ className = 'h-8 w-8 border-4' }: { className?: string }) {
+// Spinner colors for the page background. A spinner on another background
+// passes its own `colors`: Tailwind does not let a later class in the same
+// string override an earlier one.
+const PAGE_SPINNER_COLORS =
+  'border-stone-300 border-t-stone-800 dark:border-stone-700 dark:border-t-stone-200'
+// Colors for the "Завантажити ще" button: stone-900 in light, stone-100 in dark.
+const BUTTON_SPINNER_COLORS =
+  'border-stone-500 border-t-white dark:border-stone-400 dark:border-t-stone-900'
+
+function Spinner({
+  className = 'h-8 w-8 border-4',
+  colors = PAGE_SPINNER_COLORS,
+}: {
+  className?: string
+  colors?: string
+}) {
   return (
     <span
       aria-hidden="true"
-      className={`inline-block animate-spin rounded-full border-stone-300 border-t-stone-800 ${className}`}
+      className={`inline-block animate-spin rounded-full ${colors} ${className}`}
     />
   )
 }
@@ -267,25 +283,28 @@ function App() {
   })
 
   return (
-    <div className="min-h-screen bg-stone-50 text-stone-900">
+    <div className="min-h-screen bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100">
       <main className="mx-auto max-w-7xl px-4 py-10">
-        <header className="mb-8">
-          <h1 className="text-3xl font-bold">Каталог картин</h1>
-          <p className="mt-1 text-sm text-stone-600">
-            Дані:{' '}
-            <a
-              href="https://openaccess-api.clevelandart.org/"
-              className="underline hover:text-stone-900"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Cleveland Museum of Art Open Access
-            </a>
-          </p>
+        <header className="mb-8 flex items-start justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold">Каталог картин</h1>
+            <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
+              Дані:{' '}
+              <a
+                href="https://openaccess-api.clevelandart.org/"
+                className="underline hover:text-stone-900 dark:hover:text-stone-100"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Cleveland Museum of Art Open Access
+              </a>
+            </p>
+          </div>
+          <ThemeToggle />
         </header>
 
         <div className="mb-8 max-w-xl">
-          <label htmlFor="search" className="mb-1 block text-sm font-medium text-stone-700">
+          <label htmlFor="search" className="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">
             Пошук
           </label>
           <input
@@ -296,17 +315,17 @@ function App() {
             placeholder="Назва, автор, ключове слово…"
             autoComplete="off"
             aria-describedby={indexStatus === 'ready' ? undefined : 'search-hint'}
-            className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-stone-900 shadow-sm placeholder:text-stone-400 focus:border-stone-500 focus:outline-none focus:ring-2 focus:ring-stone-300"
+            className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-stone-900 shadow-sm placeholder:text-stone-400 focus:border-stone-500 focus:outline-none focus:ring-2 focus:ring-stone-300 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:placeholder:text-stone-500 dark:focus:border-stone-500 dark:focus:ring-stone-600"
           />
           {indexStatus === 'loading' && (
-            <p id="search-hint" className="mt-1 text-xs text-stone-500">
+            <p id="search-hint" className="mt-1 text-xs text-stone-500 dark:text-stone-400">
               Поки завантажується список усіх картин, пошук знаходить лише цілі слова.
             </p>
           )}
           {indexStatus === 'error' && (
-            <p id="search-hint" className="mt-1 text-xs text-red-700">
+            <p id="search-hint" className="mt-1 text-xs text-red-700 dark:text-red-400">
               Не вдалося завантажити список усіх картин. Пошук знаходить лише цілі слова.{' '}
-              <button type="button" onClick={retryIndex} className="underline hover:text-red-900">
+              <button type="button" onClick={retryIndex} className="underline hover:text-red-900 dark:hover:text-red-300">
                 Завантажити список ще раз
               </button>
             </p>
@@ -314,7 +333,7 @@ function App() {
         </div>
 
         {viewStatus === 'loading' && (
-          <div role="status" className="flex flex-col items-center gap-3 py-20 text-stone-600">
+          <div role="status" className="flex flex-col items-center gap-3 py-20 text-stone-600 dark:text-stone-400">
             <Spinner />
             <span>Завантаження…</span>
           </div>
@@ -323,14 +342,14 @@ function App() {
         {viewStatus === 'error' && (
           <div
             role="alert"
-            className="mx-auto max-w-lg rounded-lg border border-red-200 bg-red-50 p-6 text-center"
+            className="mx-auto max-w-lg rounded-lg border border-red-200 bg-red-50 p-6 text-center dark:border-red-900 dark:bg-red-950"
           >
-            <p className="font-semibold text-red-800">Не вдалося завантажити картини.</p>
-            {error && <p className="mt-1 text-sm text-red-700">{error}</p>}
+            <p className="font-semibold text-red-800 dark:text-red-300">Не вдалося завантажити картини.</p>
+            {error && <p className="mt-1 text-sm text-red-700 dark:text-red-400">{error}</p>}
             <button
               type="button"
               onClick={retry}
-              className="mt-4 rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800"
+              className="mt-4 rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 dark:bg-red-800 dark:hover:bg-red-700"
             >
               Спробувати ще раз
             </button>
@@ -340,13 +359,13 @@ function App() {
         {viewStatus === 'success' && (
           <>
             {showIndexResults && idsFailed && (
-              <p className="mb-4 text-sm text-stone-600">
+              <p className="mb-4 text-sm text-stone-600 dark:text-stone-400">
                 Не вдалося перевірити описи картин. Показано лише збіги в назві, авторі й даті.
               </p>
             )}
 
             {results.length === 0 ? (
-              <p role="status" className="py-20 text-center text-stone-600">
+              <p role="status" className="py-20 text-center text-stone-600 dark:text-stone-400">
                 {searchQuery
                   ? `За запитом «${searchQuery}» нічого не знайдено.`
                   : 'Картин не знайдено.'}
@@ -360,7 +379,7 @@ function App() {
             )}
 
             {!showIndexResults && loadMoreError && (
-              <p role="alert" className="mt-6 text-center text-sm text-red-700">
+              <p role="alert" className="mt-6 text-center text-sm text-red-700 dark:text-red-400">
                 Не вдалося завантажити наступні картини. {loadMoreError}
               </p>
             )}
@@ -371,9 +390,11 @@ function App() {
                   type="button"
                   onClick={loadMore}
                   disabled={!showIndexResults && isLoadingMore}
-                  className="inline-flex items-center gap-2 rounded-md bg-stone-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-stone-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex items-center gap-2 rounded-md bg-stone-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-stone-700 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-stone-300"
                 >
-                  {!showIndexResults && isLoadingMore && <Spinner className="h-4 w-4 border-2" />}
+                  {!showIndexResults && isLoadingMore && (
+                    <Spinner className="h-4 w-4 border-2" colors={BUTTON_SPINNER_COLORS} />
+                  )}
                   {!showIndexResults && isLoadingMore ? 'Завантаження…' : 'Завантажити ще'}
                 </button>
               </div>
